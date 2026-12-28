@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard Kesekretariatan</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:15px 'Plus Jakarta Sans',sans-serif;background:#f3f8f5;color:#10231b}
+.app{display:flex;min-height:100vh}
+aside{width:260px;background:#fff;padding:22px 18px;border-right:1px solid #e3ede7;flex:none}
+main{flex:1;padding:28px;min-width:0}
+h2{font-size:18px;margin-bottom:12px}
+small{color:#64766d;display:block}
+button,.btn{font:600 14px inherit;font-family:inherit;border:0;border-radius:12px;padding:10px 16px;cursor:pointer;color:#fff;background:linear-gradient(100deg,#064e3b,#059669 60%,#34d399)}
+aside button{width:100%;margin-top:10px;padding:15px}
+aside button.on{background:#fff;color:#047857;border:2px solid #059669}
+button.merah{background:linear-gradient(100deg,#991b1b,#ef4444)}
+.hero{border-radius:22px;padding:34px;color:#fff;background:linear-gradient(100deg,#064e3b,#059669 60%,#34d399)}
+.hero h1{font-size:28px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:20px;margin:24px 0}
+.card{background:#fff;border-radius:20px;padding:24px;box-shadow:0 4px 18px #064e3b0d}
+.card b{display:block;font-size:32px;margin:6px 0}
+.row{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:15px 0;border-top:1px solid #e8efeb}
+.tag{padding:5px 12px;border-radius:20px;font-weight:600;font-size:13px}
+.menunggu{background:#fef3c7;color:#92400e}.disetujui{background:#d1fae5;color:#065f46}.ditolak{background:#fee2e2;color:#991b1b}
+input,textarea,select{width:100%;font:inherit;padding:11px;border:1px solid #cbdcd2;border-radius:10px;margin:5px 0 14px}
+.cek{display:flex;gap:10px;margin:9px 0}.cek input{width:auto;margin:0}
+dialog{border:0;border-radius:20px;padding:26px;width:min(520px,94vw);margin:auto}
+dialog::backdrop{background:#022c2299}
+.login{max-width:380px;margin:10vh auto;padding:0 16px}
+@media(max-width:760px){.app{display:block}aside{width:auto}main{padding:16px}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<dialog id="dlg"></dialog>
+<script>
+// Isi dari Supabase > Project Settings > API. Pakai anon/publishable key, JANGAN service_role.
+const URL_SB = '', KEY_SB = '';
+const DEMO = !URL_SB;
+const sb = DEMO ? null : supabase.createClient(URL_SB, KEY_SB);
+
+const CEK = {
+  proposal: ['Surat pengantar bertanda tangan & stempel','Latar belakang & tujuan','Susunan panitia','Jadwal & tempat kegiatan','Rencana anggaran biaya (RAB)'],
+  laporan: ['Laporan pelaksanaan lengkap','Dokumentasi foto','Daftar hadir peserta','Realisasi anggaran & bukti']
+};
+const LABEL = {menunggu:'Menunggu', disetujui:'Disetujui', ditolak:'Ditolak'};
+let me, data = [], wilayah = [], page = 'dashboard';
+if (DEMO) {
+  wilayah = [{id:'w1',nama:'PW Jawa Timur',role:'wilayah'},{id:'w2',nama:'PW Bali',role:'wilayah'}];
+  data = [
+    {id:'1',owner:'w1',jenis:'proposal',judul:'Pelatihan Kader Wilayah',tanggal:'2027-01-20',lokasi:'Surabaya',anggaran:7500000,status:'menunggu',ceklis:[],catatan:''},
+    {id:'2',owner:'w2',jenis:'proposal',judul:'Bakti Sosial',tanggal:'2026-12-12',lokasi:'Denpasar',anggaran:3000000,status:'disetujui',ceklis:CEK.proposal,catatan:''}
+  ];
+}
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const rp = n => 'Rp ' + Number(n).toLocaleString('id-ID');
+const admin = () => me.role === 'admin';
+const nama = id => wilayah.find(w => w.id === id)?.nama || me.nama;
+
+function login() {
+  $('#root').innerHTML = `<div class="login"><div class="hero"><h1>Sekretariat</h1>Pimpinan Pusat & Wilayah</div><div class="card">` +
+    (DEMO ? `<p>Mode contoh (Supabase belum diisi).</p><br><button onclick="demo('admin')">Lihat sebagai Admin</button> <button onclick="demo('wilayah')">Lihat sebagai Wilayah</button>`
+      : `<form onsubmit="masuk(event)">Email<input name="email" type="email" required>Kata sandi<input name="pass" type="password" required><button>Masuk</button></form>`) + `</div></div>`;
+}
+function demo(r) { me = r === 'admin' ? {id:'a',nama:'Admin Pusat',role:r} : wilayah[0]; page = 'dashboard'; render(); }
+async function masuk(e) {
+  e.preventDefault();
+  const f = e.target;
+  const {error} = await sb.auth.signInWithPassword({email:f.email.value, password:f.pass.value});
+  if (error) return alert('Gagal masuk: ' + error.message);
+  muat();
+}
+async function muat() {
+  const {data:{user}} = await sb.auth.getUser();
+  if (!user) return login();
+  const [p, d] = await Promise.all([sb.from('profiles').select(), sb.from('pengajuan').select().order('created_at',{ascending:false})]);
+  if (p.error || d.error) return alert('Gagal memuat data: ' + (p.error || d.error).message);
+  me = p.data.find(x => x.id === user.id);
+  if (!me) return alert('Akun belum didaftarkan di tabel profiles.');
+  wilayah = p.data.filter(x => x.role === 'wilayah');
+  data = d.data;
+  render();
+}
+async function keluar() { if (!DEMO) await sb.auth.signOut(); me = null; login(); }
+const milik = () => admin() ? data : data.filter(x => x.owner === me.id);
+function go(p) { page = p; render(); }
+
+function baris(x) {
+  return `<div class="row"><div><strong>${esc(x.judul)}</strong><small>${esc(nama(x.owner))}, ${esc(x.lokasi)}, ${esc(x.tanggal)}, ${rp(x.anggaran)}</small>${x.catatan ? `<small>Catatan: ${esc(x.catatan)}</small>` : ''}</div>
+  <div><span class="tag ${x.status}">${LABEL[x.status]}</span> <button onclick="detail('${x.id}')">${admin() ? 'Periksa' : 'Detail'}</button></div></div>`;
+}
+function render() {
+  const all = milik(), n = (j,s) => all.filter(x => x.jenis === j && (!s || x.status === s)).length;
+  const menu = [['dashboard','Dashboard'],['proposal',admin() ? 'Verifikasi Proposal' : 'Pengajuan Proposal'],['laporan','Laporan Kegiatan'],...(admin() ? [['rekap','Rekap Wilayah']] : [])];
+  let isi;
+  if (page === 'rekap') {
+    isi = `<div class="card"><h2>Rekap ${wilayah.length} wilayah</h2>` + wilayah.map(w => {
+      const d = data.filter(x => x.owner === w.id), c = j => d.filter(x => x.jenis === j).length;
+      return `<div class="row"><strong>${esc(w.nama)}</strong><span>${c('proposal')} proposal, ${c('laporan')} laporan</span></div>`;
+    }).join('') + '</div>';
+  } else {
+    const list = page === 'dashboard' ? all.slice(0,5) : all.filter(x => x.jenis === page);
+    const tombol = !admin() && page !== 'dashboard' ? `<button onclick="formulir('${page}')">${page === 'proposal' ? 'Ajukan proposal' : 'Kirim laporan'}</button>` : '';
+    isi = (page === 'dashboard' ? `<div class="cards">${[['Total proposal',n('proposal')],['Menunggu verifikasi',n('proposal','menunggu')],['Proposal disetujui',n('proposal','disetujui')],['Laporan diterima',n('laporan','disetujui')]].map(c => `<div class="card">${c[0]}<b>${c[1]}</b></div>`).join('')}</div>` : '<br>') +
+      `<div class="card"><div class="row"><h2>${page === 'dashboard' ? 'Pengajuan terbaru' : page === 'proposal' ? 'Daftar proposal' : 'Daftar laporan'}</h2>${tombol}</div>${list.map(baris).join('') || '<small>Belum ada data.</small>'}</div>`;
+  }
+  $('#root').innerHTML = `<div class="app"><aside><h2>Sekretariat</h2><small>Login sebagai:</small><strong>${esc(me.nama)}</strong>
+  ${menu.map(m => `<button class="${page === m[0] ? 'on' : ''}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}
+  <button class="merah" onclick="keluar()">Keluar</button></aside>
+  <main><div class="hero"><h1>KESEKRETARIATAN PUSAT</h1>Verifikasi proposal dan pelaporan program kegiatan</div>${isi}</main></div>`;
+}
+function buka(html) { $('#dlg').innerHTML = html + `<br><button class="merah" onclick="dlg.close()">Tutup</button>`; $('#dlg').showModal(); }
+
+function formulir(jenis, id) {
+  const x = data.find(d => d.id === id) || {};
+  const sah = milik().filter(d => d.jenis === 'proposal' && d.status === 'disetujui');
+  if (jenis === 'laporan' && !id && !sah.length) return alert('Laporan bisa dikirim setelah ada proposal yang disetujui.');
+  buka(`<h2>${jenis === 'proposal' ? 'Proposal kegiatan' : 'Laporan kegiatan'}</h2><form onsubmit="kirim(event,'${jenis}','${id || ''}')">
+  ${jenis === 'laporan' ? `Proposal terkait<select name="induk">${sah.map(p => `<option value="${p.id}" ${p.id === x.induk ? 'selected' : ''}>${esc(p.judul)}</option>`).join('')}</select>` : ''}
+  Nama kegiatan<input name="judul" required value="${esc(x.judul)}">Tanggal<input name="tanggal" type="date" required value="${esc(x.tanggal)}">
+  Tempat<input name="lokasi" required value="${esc(x.lokasi)}">${jenis === 'proposal' ? 'Anggaran' : 'Realisasi anggaran'} (Rp)<input name="anggaran" type="number" min="0" required value="${x.anggaran ?? ''}">
+  Berkas PDF (maks. 10 MB)<input name="berkas" type="file" accept="application/pdf" required><button>Kirim</button></form>`);
+}
+async function kirim(e, jenis, id) {
+  e.preventDefault();
+  const f = e.target, file = f.berkas.files[0], btn = f.querySelector('button');
+  const row = {jenis, induk:f.induk?.value || null, judul:f.judul.value, tanggal:f.tanggal.value, lokasi:f.lokasi.value, anggaran:+f.anggaran.value, status:'menunggu', ceklis:[], catatan:''};
+  btn.disabled = true;
+  if (DEMO) {
+    if (id) Object.assign(data.find(d => d.id === id), row);
+    else data.unshift({...row, id:String(Date.now()), owner:me.id});
+    dlg.close(); return render();
+  }
+  row.file_path = `${me.id}/${Date.now()}.pdf`;
+  let {error} = await sb.storage.from('berkas').upload(row.file_path, file);
+  if (!error) ({error} = id ? await sb.from('pengajuan').update(row).eq('id', id) : await sb.from('pengajuan').insert(row));
+  if (error) { btn.disabled = false; return alert('Gagal mengirim: ' + error.message); }
+  dlg.close(); muat();
+}
+function detail(id) {
+  const x = data.find(d => d.id === id), a = admin();
+  buka(`<h2>${esc(x.judul)}</h2><p>${esc(nama(x.owner))}, ${rp(x.anggaran)} <span class="tag ${x.status}">${LABEL[x.status]}</span></p><br>
+  <button onclick="unduh('${id}')">Buka berkas PDF</button><br><br><strong>Ceklis verifikasi</strong>
+  ${CEK[x.jenis].map(c => `<label class="cek"><input type="checkbox" value="${esc(c)}" ${x.ceklis.includes(c) ? 'checked' : ''} ${a ? '' : 'disabled'}>${esc(c)}</label>`).join('')}
+  Catatan<textarea id="cat" rows="3" ${a ? '' : 'readonly'}>${esc(x.catatan)}</textarea>
+  ${a ? `<button onclick="nilai('${id}','disetujui')">Setujui</button> <button class="merah" onclick="nilai('${id}','ditolak')">Tolak</button>` : x.status === 'ditolak' ? `<button onclick="dlg.close();formulir('${x.jenis}','${id}')">Perbaiki dan kirim ulang</button>` : ''}`);
+}
+async function unduh(id) {
+  if (DEMO) return alert('Mode contoh tidak menyimpan berkas.');
+  const tab = window.open();
+  const {data:d, error} = await sb.storage.from('berkas').createSignedUrl(data.find(x => x.id === id).file_path, 300);
+  if (error) { tab.close(); return alert(error.message); }
+  tab.location = d.signedUrl;
+}
+async function nilai(id, status) {
+  const x = data.find(d => d.id === id);
+  const ceklis = [...document.querySelectorAll('.cek input:checked')].map(i => i.value), catatan = $('#cat').value.trim();
+  if (status === 'disetujui' && ceklis.length < CEK[x.jenis].length) return alert('Lengkapi semua ceklis sebelum menyetujui.');
+  if (status === 'ditolak' && !catatan) return alert('Tulis catatan alasan penolakan.');
+  if (DEMO) Object.assign(x, {status, ceklis, catatan});
+  else {
+    const {error} = await sb.from('pengajuan').update({status, ceklis, catatan}).eq('id', id);
+    if (error) return alert(error.message);
+  }
+  dlg.close(); DEMO ? render() : muat();
+}
+const dlg = $('#dlg');
+DEMO ? login() : muat();
+</script>
+</body>
+</html>
