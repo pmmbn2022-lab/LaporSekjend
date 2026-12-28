@@ -31,6 +31,9 @@ input,textarea,select{width:100%;font:inherit;padding:11px;border:1px solid #cbd
 dialog{border:0;border-radius:20px;padding:26px;width:min(520px,94vw);margin:auto}
 dialog::backdrop{background:#022c2299}
 .login{max-width:380px;margin:10vh auto;padding:0 16px}
+.geser{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border:1px solid #dbe8e0;padding:10px;text-align:left;vertical-align:top}th{background:#ecfdf5;color:#065f46}
+.c{text-align:center;vertical-align:middle}.ya{display:inline-block;width:24px;height:24px;line-height:24px;border-radius:6px;background:#059669;color:#fff;font-weight:800}
 @media(max-width:760px){.app{display:block}aside{width:auto}main{padding:16px}}
 </style>
 </head>
@@ -39,7 +42,7 @@ dialog::backdrop{background:#022c2299}
 <dialog id="dlg"></dialog>
 <script>
 // Isi dari Supabase > Project Settings > API. Pakai anon/publishable key, JANGAN service_role.
-const URL_SB = 'https://pghtfpdblpukmojgjokw.supabase.co', KEY_SB = 'sb_publishable_L3n7mQJZ1Kn1HtoNizZQiA_9VkhHQnz';
+const URL_SB = 'https://pghtfpdblpukmojgjokw.supabase.co', KEY_SB = 'TEMPEL_PUBLISHABLE_KEY';
 const DEMO = !URL_SB;
 const sb = DEMO ? null : supabase.createClient(URL_SB, KEY_SB);
 
@@ -91,9 +94,22 @@ async function keluar() { if (!DEMO) await sb.auth.signOut(); me = null; login()
 const milik = () => admin() ? data : data.filter(x => x.owner === me.id);
 function go(p) { page = p; render(); }
 
-function baris(x) {
-  return `<div class="row"><div><strong>${esc(x.judul)}</strong><small>${esc(nama(x.owner))}, ${esc(x.lokasi)}, ${esc(x.tanggal)}, ${rp(x.anggaran)}</small>${x.catatan ? `<small>Catatan: ${esc(x.catatan)}</small>` : ''}</div>
-  <div><span class="tag ${x.status}">${LABEL[x.status]}</span> <button onclick="detail('${x.id}')">${admin() ? 'Periksa' : 'Detail'}</button></div></div>`;
+const SINGKAT = {
+  proposal: ['Surat pengantar','Latar belakang','Susunan panitia','Jadwal & tempat','RAB'],
+  laporan: ['Laporan lengkap','Dokumentasi','Daftar hadir','Realisasi anggaran']
+};
+function waktu(t) {
+  if (!t) return '-';
+  const d = new Date(t);
+  return d.toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) + '<small>' + d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}) + '</small>';
+}
+function tabel(list, jenis) {
+  if (!list.length) return '<small>Belum ada data.</small>';
+  return `<div class="geser"><table><tr><th>Diajukan</th><th>Kegiatan</th>${SINGKAT[jenis].map(j => `<th class="c">${j}</th>`).join('')}<th>Keterangan</th><th>Aksi</th></tr>` +
+  list.map(x => `<tr><td>${waktu(x.created_at)}</td><td><strong>${esc(x.judul)}</strong><small>${esc(nama(x.owner))}</small><small>${esc(x.lokasi)}, ${esc(x.tanggal)}, ${rp(x.anggaran)}</small></td>
+  ${CEK[jenis].map(c => `<td class="c">${x.ceklis.includes(c) ? '<span class="ya">✓</span>' : '-'}</td>`).join('')}
+  <td><span class="tag ${x.status}">${x.status === 'disetujui' ? 'Diterima' : LABEL[x.status]}</span>${x.catatan ? `<small>${esc(x.catatan)}</small>` : ''}</td>
+  <td><button onclick="detail('${x.id}')">${admin() ? 'Periksa' : 'Detail'}</button></td></tr>`).join('') + '</table></div>';
 }
 function render() {
   const all = milik(), n = (j,s) => all.filter(x => x.jenis === j && (!s || x.status === s)).length;
@@ -105,10 +121,10 @@ function render() {
       return `<div class="row"><strong>${esc(w.nama)}</strong><span>${c('proposal')} proposal, ${c('laporan')} laporan</span></div>`;
     }).join('') + '</div>';
   } else {
-    const list = page === 'dashboard' ? all.slice(0,5) : all.filter(x => x.jenis === page);
+    const jenisTampil = page === 'dashboard' ? ['proposal','laporan'] : [page];
     const tombol = !admin() && page !== 'dashboard' ? `<button onclick="formulir('${page}')">${page === 'proposal' ? 'Ajukan proposal' : 'Kirim laporan'}</button>` : '';
     isi = (page === 'dashboard' ? `<div class="cards">${[['Total proposal',n('proposal')],['Menunggu verifikasi',n('proposal','menunggu')],['Proposal disetujui',n('proposal','disetujui')],['Laporan diterima',n('laporan','disetujui')]].map(c => `<div class="card">${c[0]}<b>${c[1]}</b></div>`).join('')}</div>` : '<br>') +
-      `<div class="card"><div class="row"><h2>${page === 'dashboard' ? 'Pengajuan terbaru' : page === 'proposal' ? 'Daftar proposal' : 'Daftar laporan'}</h2>${tombol}</div>${list.map(baris).join('') || '<small>Belum ada data.</small>'}</div>`;
+      jenisTampil.map(j => { const l = all.filter(x => x.jenis === j); return `<div class="card"><div class="row"><h2>Daftar ${j}</h2>${tombol}</div>${tabel(page === 'dashboard' ? l.slice(0,5) : l, j)}</div><br>`; }).join('');
   }
   $('#root').innerHTML = `<div class="app"><aside><h2>Sekretariat</h2><small>Login sebagai:</small><strong>${esc(me.nama)}</strong>
   ${menu.map(m => `<button class="${page === m[0] ? 'on' : ''}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}
@@ -132,6 +148,7 @@ async function kirim(e, jenis, id) {
   const f = e.target, file = f.berkas.files[0], btn = f.querySelector('button');
   const row = {jenis, induk:f.induk?.value || null, judul:f.judul.value, tanggal:f.tanggal.value, lokasi:f.lokasi.value, anggaran:+f.anggaran.value, status:'menunggu', ceklis:[], catatan:''};
   btn.disabled = true;
+  if (id || DEMO) row.created_at = new Date().toISOString();
   if (DEMO) {
     if (id) Object.assign(data.find(d => d.id === id), row);
     else data.unshift({...row, id:String(Date.now()), owner:me.id});
